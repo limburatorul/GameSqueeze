@@ -1,0 +1,783 @@
+<Window x:Class="GameSqueeze.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GameSqueeze" Width="1380" Height="880" MinWidth="1080" MinHeight="640" Icon="icon/gamesqueeze.ico"
+        Background="{DynamicResource Bg}" Foreground="{DynamicResource Fg}" FontFamily="Segoe UI" FontSize="13">
+    <Window.Resources>
+        <!-- Stacked space bar for a game: on disk | saved | potential -->
+        <DataTemplate x:Key="SpaceBar">
+            <Grid Height="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="{Binding BarDisk}" />
+                    <!-- MinWidth keeps a 1% saving visible instead of a sub-pixel sliver -->
+                    <ColumnDefinition Width="{Binding BarSaved}" MinWidth="{Binding BarSavedMin}" />
+                    <ColumnDefinition Width="{Binding BarPotential}" MinWidth="{Binding BarPotentialMin}" />
+                </Grid.ColumnDefinitions>
+                <Border x:Name="Disk" Background="{DynamicResource BarBase}" CornerRadius="4,0,0,4" />
+                <Border Grid.Column="1" Background="{DynamicResource Saved}" CornerRadius="0,4,4,0">
+                    <Border.Effect><DropShadowEffect Color="{DynamicResource NeonColor}" ShadowDepth="0" BlurRadius="10" Opacity="0.9" /></Border.Effect>
+                </Border>
+                <Border Grid.Column="2" Background="{DynamicResource PotentialBar}" CornerRadius="0,4,4,0">
+                    <Border.Effect><DropShadowEffect Color="{DynamicResource NeonColor}" ShadowDepth="0" BlurRadius="8" Opacity="0.55" /></Border.Effect>
+                </Border>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="Compressed">
+                    <Setter TargetName="Disk" Property="Background" Value="{DynamicResource DiskCompressed}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- Status chip -->
+        <DataTemplate x:Key="StatusChip">
+            <Border x:Name="C" CornerRadius="10" Padding="9,3" Background="{DynamicResource Surface2}" HorizontalAlignment="Left">
+                <TextBlock x:Name="T" Text="{Binding StatusText}" FontSize="11" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" />
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="Compressed">
+                    <Setter TargetName="C" Property="Background" Value="{DynamicResource VioletSoft}" />
+                    <Setter TargetName="T" Property="Foreground" Value="{DynamicResource Saved}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="Working">
+                    <Setter TargetName="C" Property="Background" Value="{DynamicResource AmberSoft}" />
+                    <Setter TargetName="T" Property="Foreground" Value="{DynamicResource Amber}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="Excluded">
+                    <Setter TargetName="T" Property="Foreground" Value="{DynamicResource Coral}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- Game cell: icon + name + "platform · drive" -->
+        <DataTemplate x:Key="GameCell">
+            <DockPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                <Border Width="36" Height="36" CornerRadius="10" Background="{DynamicResource Surface2}" Margin="6,0,12,0">
+                    <Image Source="{Binding Icon}" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality" />
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                    <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Caption}" />
+                </StackPanel>
+            </DockPanel>
+        </DataTemplate>
+
+        <!-- Activity status chip -->
+        <DataTemplate x:Key="ActivityChip">
+            <Border x:Name="C" CornerRadius="10" Padding="9,3" Background="{DynamicResource VioletSoft}" HorizontalAlignment="Left">
+                <TextBlock x:Name="T" Text="{Binding StatusText}" FontSize="11" Foreground="{DynamicResource Saved}" />
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="Warning">
+                    <Setter TargetName="C" Property="Background" Value="{DynamicResource AmberSoft}" />
+                    <Setter TargetName="T" Property="Foreground" Value="{DynamicResource Amber}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="Error">
+                    <Setter TargetName="C" Property="Background" Value="{DynamicResource ErrorSoft}" />
+                    <Setter TargetName="T" Property="Foreground" Value="{DynamicResource Coral}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="Canceled">
+                    <Setter TargetName="C" Property="Background" Value="{DynamicResource Surface2}" />
+                    <Setter TargetName="T" Property="Foreground" Value="{DynamicResource Muted}" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <Style x:Key="Table" TargetType="DataGrid" BasedOn="{StaticResource {x:Type DataGrid}}">
+            <Setter Property="AutoGenerateColumns" Value="False" />
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="CanUserAddRows" Value="False" />
+            <Setter Property="HeadersVisibility" Value="Column" />
+            <Setter Property="GridLinesVisibility" Value="None" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <!-- Fluent's DataGrid style sets its own RowStyle/CellStyle, so ours must be set explicitly -->
+            <Setter Property="RowStyle" Value="{StaticResource GsRow}" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="CellStyle" Value="{StaticResource GsCell}" />
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="60" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="56" />
+        </Grid.RowDefinitions>
+
+        <!-- ============================================================ top bar -->
+        <Border Background="{DynamicResource TopBg}">
+            <DockPanel Margin="24,0">
+                <StackPanel Orientation="Horizontal" Margin="0,0,40,0">
+                    <Image Source="icon/gamesqueeze-64.png" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="GameSqueeze" />
+                    <TextBlock Text="GameSqueeze" FontSize="17" FontWeight="Bold" Margin="10,0,0,0" VerticalAlignment="Center" />
+                </StackPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Algorithm:" Style="{StaticResource Caption}" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ComboBox x:Name="TopAlgorithm" Width="120" Margin="0,0,14,0" SelectionChanged="TopAlgorithm_Changed" AutomationProperties.Name="Compression algorithm" />
+                    <Button Style="{StaticResource Primary}" Margin="0" Click="Reload_Click" AutomationProperties.Name="Scan">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE72C;" FontFamily="{StaticResource Icons}" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="Scan" /></StackPanel>
+                    </Button>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton Style="{StaticResource Tab}" Content="Home" Tag="Home" IsChecked="True" Checked="Tab_Checked" />
+                    <RadioButton Style="{StaticResource Tab}" Content="Library" Tag="Library" Checked="Tab_Checked" />
+                    <RadioButton x:Name="TabUpdates" Style="{StaticResource Tab}" Content="Updates" Tag="Updates" Checked="Tab_Checked" />
+                    <RadioButton Style="{StaticResource Tab}" Content="Drives" Tag="Drives" Checked="Tab_Checked" />
+                    <RadioButton Style="{StaticResource Tab}" Content="Activity" Tag="Activity" Checked="Tab_Checked" />
+                    <RadioButton Style="{StaticResource Tab}" Content="Settings" Tag="Settings" Checked="Tab_Checked" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- ============================================================ pages -->
+        <Grid Grid.Row="1" Margin="28,22,28,18">
+
+            <!-- ======================== Home -->
+            <Grid x:Name="PageHome">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Border Style="{StaticResource Panel}" Padding="26,22" Margin="0,0,0,16">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="Space recovered" Style="{StaticResource Caption}" FontSize="13" />
+                                <TextBlock x:Name="HomeSaved" Style="{StaticResource Big}" Foreground="{DynamicResource Saved}" Text="0 MB" />
+                                <TextBlock x:Name="HomeSavedNote" Style="{StaticResource Caption}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="Still recoverable" Style="{StaticResource Caption}" FontSize="13" />
+                                <TextBlock x:Name="HomePotential" Style="{StaticResource Big}" Foreground="{DynamicResource Potential}" Text="0 MB" />
+                                <TextBlock x:Name="HomePotentialNote" Style="{StaticResource Caption}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Library" Style="{StaticResource Caption}" FontSize="13" />
+                                <TextBlock x:Name="HomeLibrary" Style="{StaticResource Big}" Text="0" />
+                                <TextBlock x:Name="HomeLibraryNote" Style="{StaticResource Caption}" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid x:Name="HomeBar" Height="14" Margin="0,20,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="0*" />
+                                <ColumnDefinition Width="0*" />
+                                <ColumnDefinition Width="1*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Background="{DynamicResource Saved}" CornerRadius="7,0,0,7" />
+                            <Border Grid.Column="1" Background="{DynamicResource PotentialBar}" />
+                            <Border Grid.Column="2" Background="{DynamicResource BarBase}" CornerRadius="0,7,7,0" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="9" Height="9" Fill="{DynamicResource Saved}" Margin="0,0,6,0" /><TextBlock Text="recovered" Style="{StaticResource Caption}" Margin="0,0,16,0" />
+                            <Ellipse Width="9" Height="9" Fill="{DynamicResource PotentialBar}" Margin="0,0,6,0" /><TextBlock Text="estimated potential" Style="{StaticResource Caption}" Margin="0,0,16,0" />
+                            <Ellipse Width="9" Height="9" Fill="{DynamicResource BarBase}" Margin="0,0,6,0" /><TextBlock Text="rest of the library on disk" Style="{StaticResource Caption}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="2*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Panel}" Margin="0,0,16,0">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource AmberButton}" Margin="0" Padding="12,5" Content="Compress top 10" Click="CompressTop_Click" />
+                                <StackPanel>
+                                    <TextBlock Text="Best candidates" Style="{StaticResource H2}" Margin="0" />
+                                    <TextBlock Text="Analyzed games, sorted by estimated gain." Style="{StaticResource Caption}" Margin="0,2,0,12" />
+                                </StackPanel>
+                            </DockPanel>
+                            <TextBlock x:Name="HomeTopEmpty" DockPanel.Dock="Top" Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap" Visibility="Collapsed"
+                                       Text="No games analyzed yet. Press “Analyze all” in Library; results are saved." />
+                            <ListBox x:Name="HomeTop" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Best candidates"
+                                     MouseDoubleClick="HomeTop_DoubleClick">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="140" />
+                                                <ColumnDefinition Width="210" />
+                                            </Grid.ColumnDefinitions>
+                                            <ContentPresenter ContentTemplate="{StaticResource GameCell}" />
+                                            <ContentPresenter Grid.Column="1" ContentTemplate="{StaticResource SpaceBar}" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                            <TextBlock Grid.Column="2" Text="{Binding ResultLine1}" Foreground="{DynamicResource Potential}" VerticalAlignment="Center" TextAlignment="Right" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                    </Border>
+                    <Grid Grid.Column="1">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Style="{StaticResource Panel}" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Drives" Style="{StaticResource H2}" Margin="0,0,0,4" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                                    <Ellipse Width="9" Height="9" Fill="{DynamicResource BarBase}" Margin="0,0,6,0" /><TextBlock Text="other data" Style="{StaticResource Caption}" Margin="0,0,14,0" />
+                                    <Ellipse Width="9" Height="9" Fill="{DynamicResource Violet}" Margin="0,0,6,0" /><TextBlock Text="games" Style="{StaticResource Caption}" Margin="0,0,14,0" />
+                                    <Ellipse Width="9" Height="9" Fill="{DynamicResource FreeSpace}" Margin="0,0,6,0" /><TextBlock Text="free" Style="{StaticResource Caption}" />
+                                </StackPanel>
+                                <ItemsControl x:Name="HomeDrives">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Margin="0,0,0,12">
+                                                <DockPanel>
+                                                    <TextBlock Text="{Binding FreeText}" DockPanel.Dock="Right" Style="{StaticResource Caption}" />
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                </DockPanel>
+                                                <Grid Height="8" Margin="0,6,0,0">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="{Binding BarOther}" />
+                                                        <ColumnDefinition Width="{Binding BarGames}" />
+                                                        <ColumnDefinition Width="{Binding BarFree}" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Background="{DynamicResource BarBase}" CornerRadius="4,0,0,4" />
+                                                    <Border Grid.Column="1" Background="{DynamicResource Violet}" />
+                                                    <Border Grid.Column="2" Background="{DynamicResource FreeSpace}" CornerRadius="0,4,4,0" />
+                                                </Grid>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Row="1" Style="{StaticResource Panel}">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="Recent" Style="{StaticResource H2}" />
+                                <ItemsControl x:Name="HomeRecent">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,0,0,10">
+                                                <TextBlock Text="{Binding TimeText}" DockPanel.Dock="Right" Style="{StaticResource Caption}" FontFamily="{StaticResource Mono}" />
+                                                <TextBlock TextTrimming="CharacterEllipsis">
+                                                    <Run Text="{Binding KindText, Mode=OneWay}" Foreground="{DynamicResource Violet}" /><Run Text="  " /><Run Text="{Binding Label, Mode=OneWay}" />
+                                                </TextBlock>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </DockPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </Grid>
+
+            <!-- ======================== Library -->
+            <Grid x:Name="PageLibrary" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <DockPanel Margin="0,0,0,14">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Ghost}" Click="Add_Click" AutomationProperties.Name="Add a folder"
+                                ToolTip="An undetected game or a ROM collection, as a single item.">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="{StaticResource Icons}" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="Folder" /></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Ghost}" Click="AnalyzeAll_Click" Content="Analyze all" ToolTip="Estimates the gain for games not analyzed yet. Results are saved." />
+                        <Button Style="{StaticResource AmberButton}" Margin="0" Click="CompressAll_Click" Content="Compress all" ToolTip="All uncompressed games except excluded ones." />
+                    </StackPanel>
+                    <TextBlock Text="Library" Style="{StaticResource H1}" VerticalAlignment="Center" />
+                </DockPanel>
+
+                <Grid Grid.Row="1" Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="160" />
+                        <ColumnDefinition Width="190" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Margin="0,0,10,0">
+                        <TextBox x:Name="Search" TextChanged="Filter_Changed" AutomationProperties.Name="Search games" />
+                        <TextBlock Text="Search by name…" IsHitTestVisible="False" Margin="12,0,0,0" VerticalAlignment="Center" Style="{StaticResource Caption}" FontSize="13">
+                            <TextBlock.Visibility>
+                                <Binding Path="Text.IsEmpty" ElementName="Search">
+                                    <Binding.Converter><BooleanToVisibilityConverter /></Binding.Converter>
+                                </Binding>
+                            </TextBlock.Visibility>
+                        </TextBlock>
+                    </Grid>
+                    <ComboBox x:Name="DriveFilter" Grid.Column="1" Margin="0,0,10,0" SelectionChanged="Filter_Changed" AutomationProperties.Name="Drive filter" />
+                    <ComboBox x:Name="PlatformFilter" Grid.Column="2" Margin="0,0,10,0" SelectionChanged="Filter_Changed" AutomationProperties.Name="Platform filter" />
+                    <ComboBox x:Name="StatusFilter" Grid.Column="3" SelectionChanged="Filter_Changed" AutomationProperties.Name="State filter" />
+                </Grid>
+
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="320" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Panel}" Padding="6" Margin="0,0,16,0">
+                        <DockPanel>
+                            <DockPanel x:Name="SelectionBar" DockPanel.Dock="Bottom" Margin="10,8,6,4" Visibility="Collapsed">
+                                <TextBlock x:Name="SelectionText" VerticalAlignment="Center" Style="{StaticResource Caption}" FontSize="13" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Style="{StaticResource Ghost}" Padding="12,5" Content="Analyze" Click="Analyze_Click" />
+                                    <Button Style="{StaticResource Ghost}" Padding="12,5" Content="Compress" Click="Compress_Click" />
+                                    <Button Style="{StaticResource Ghost}" Padding="12,5" Content="Decompress" Click="Decompress_Click" />
+                                    <Button Style="{StaticResource Ghost}" Padding="12,5" Margin="0" Content="Exclude / include" Click="Exclude_Click" />
+                                </StackPanel>
+                            </DockPanel>
+                            <DataGrid x:Name="GamesGrid" Style="{StaticResource Table}" SelectionMode="Extended" RowHeight="56"
+                                      AutomationProperties.Name="Games" SelectionChanged="Grid_SelectionChanged">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="Game" Width="2*" SortMemberPath="Name" CellTemplate="{StaticResource GameCell}" />
+                                    <DataGridTemplateColumn Header="Size" Width="95" SortMemberPath="Size">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate><TextBlock Text="{Binding SizeText}" FontFamily="{StaticResource Mono}" VerticalAlignment="Center" /></DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Space" Width="1.3*" SortMemberPath="Gain">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Grid VerticalAlignment="Center" Margin="0,0,16,0">
+                                                    <StackPanel x:Name="Space">
+                                                        <ContentPresenter ContentTemplate="{StaticResource SpaceBar}" />
+                                                        <TextBlock x:Name="L" Text="{Binding ResultLine1}" FontSize="11" Margin="0,5,0,0" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                    <StackPanel x:Name="Prog" Visibility="Collapsed">
+                                                        <ProgressBar Value="{Binding Progress, Mode=OneWay}" Maximum="100" Height="8" MinHeight="8" Foreground="{DynamicResource Amber}" Background="{DynamicResource Surface2}"
+                                                                     AutomationProperties.Name="{Binding Activity}" />
+                                                        <TextBlock Text="{Binding Activity}" FontSize="11" Margin="0,5,0,0" Foreground="{DynamicResource Amber}" />
+                                                    </StackPanel>
+                                                </Grid>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding Status}" Value="Compressed"><Setter TargetName="L" Property="Foreground" Value="{DynamicResource Saved}" /></DataTrigger>
+                                                    <DataTrigger Binding="{Binding Status}" Value="Analyzed"><Setter TargetName="L" Property="Foreground" Value="{DynamicResource Potential}" /></DataTrigger>
+                                                    <DataTrigger Binding="{Binding HasProgress}" Value="True">
+                                                        <Setter TargetName="Space" Property="Visibility" Value="Collapsed" />
+                                                        <Setter TargetName="Prog" Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="State" Width="150" SortMemberPath="Status">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate><ContentPresenter ContentTemplate="{StaticResource StatusChip}" VerticalAlignment="Center" /></DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="" Width="84" CanUserSort="False">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button x:Name="Toggle" Style="{StaticResource Round}" Content="&#xE73F;" Foreground="{DynamicResource Amber}"
+                                                            Click="RowToggle_Click" ToolTip="Compress" AutomationProperties.Name="Compress" />
+                                                    <Button x:Name="Ex" Style="{StaticResource Round}" Content="&#xED1A;" Foreground="{DynamicResource Muted}"
+                                                            Click="RowExclude_Click" ToolTip="Exclude from automatic compression" AutomationProperties.Name="Exclude" />
+                                                </StackPanel>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding Status}" Value="Compressed">
+                                                        <Setter TargetName="Toggle" Property="Content" Value="&#xE740;" />
+                                                        <Setter TargetName="Toggle" Property="Foreground" Value="{DynamicResource Saved}" />
+                                                        <Setter TargetName="Toggle" Property="ToolTip" Value="Decompress" />
+                                                        <Setter TargetName="Toggle" Property="AutomationProperties.Name" Value="Decompress" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Excluded}" Value="True">
+                                                        <Setter TargetName="Ex" Property="Foreground" Value="{DynamicResource Coral}" />
+                                                        <Setter TargetName="Ex" Property="ToolTip" Value="Excluded. Press to include it again." />
+                                                        <Setter TargetName="Ex" Property="AutomationProperties.Name" Value="Include" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Busy}" Value="True">
+                                                        <Setter TargetName="Toggle" Property="IsEnabled" Value="False" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding OnNetwork}" Value="True">
+                                                        <Setter TargetName="Toggle" Property="Visibility" Value="Hidden" />
+                                                        <Setter TargetName="Ex" Property="Visibility" Value="Hidden" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- detail -->
+                    <Border Grid.Column="1" Style="{StaticResource Panel}">
+                        <Grid>
+                            <TextBlock x:Name="DetailEmpty" Text="Pick a game to see how much it takes now and how much it would take compressed." TextWrapping="Wrap"
+                                       Style="{StaticResource Caption}" FontSize="13" VerticalAlignment="Center" TextAlignment="Center" />
+                            <ScrollViewer x:Name="Detail" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                                <StackPanel Margin="0,0,16,0">
+                                    <Border Width="64" Height="64" CornerRadius="16" Background="{DynamicResource Surface2}" HorizontalAlignment="Left">
+                                        <Image Source="{Binding Icon}" Width="44" Height="44" />
+                                    </Border>
+                                    <TextBlock Text="{Binding Name}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap" Margin="0,12,0,2" />
+                                    <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Caption}" FontSize="13" />
+                                    <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource StatusChip}" Margin="0,10,0,18" />
+
+                                    <!-- running job -->
+                                    <Border Background="{DynamicResource AmberSoft}" CornerRadius="12" Padding="14,12" Margin="0,0,0,18">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasProgress}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock Text="{Binding ProgressText}" DockPanel.Dock="Right" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource Amber}" />
+                                                <TextBlock Text="{Binding Activity}" Foreground="{DynamicResource Amber}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                            <ProgressBar Value="{Binding Progress, Mode=OneWay}" Maximum="100" Height="10" MinHeight="10" Margin="0,8,0,0"
+                                                         Foreground="{DynamicResource Amber}" Background="{DynamicResource Surface2}" AutomationProperties.Name="Progress" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- now vs after -->
+                                    <TextBlock x:Name="DetailNowLabel" Text="On disk now" Style="{StaticResource Caption}" />
+                                    <DockPanel Margin="0,4,0,12">
+                                        <TextBlock x:Name="DetailNowText" DockPanel.Dock="Right" FontFamily="{StaticResource Mono}" Margin="10,0,0,0" Width="80" TextAlignment="Right" />
+                                        <Grid Height="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="DetailNowFill" Width="1*" />
+                                                <ColumnDefinition x:Name="DetailNowRest" Width="0*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="DetailNowBar" Background="{DynamicResource BarBase}" CornerRadius="6" />
+                                        </Grid>
+                                    </DockPanel>
+                                    <TextBlock x:Name="DetailAfterLabel" Text="After compression (estimated)" Style="{StaticResource Caption}" />
+                                    <DockPanel Margin="0,4,0,6">
+                                        <TextBlock x:Name="DetailAfterText" DockPanel.Dock="Right" FontFamily="{StaticResource Mono}" Margin="10,0,0,0" Width="80" TextAlignment="Right" />
+                                        <Grid Height="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="DetailAfterFill" Width="1*" />
+                                                <ColumnDefinition x:Name="DetailAfterRest" Width="0*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border x:Name="DetailAfterBar" Background="{DynamicResource Violet}" CornerRadius="6" />
+                                        </Grid>
+                                    </DockPanel>
+                                    <TextBlock x:Name="DetailGain" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource Potential}" Margin="0,8,0,2" />
+                                    <TextBlock Text="{Binding AnalyzedText}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+
+                                    <TextBlock Text="Folder" Style="{StaticResource Caption}" Margin="0,18,0,2" />
+                                    <TextBlock Text="{Binding Path}" TextWrapping="Wrap" />
+
+                                    <StackPanel Margin="0,20,0,0">
+                                        <Button x:Name="DetailToggle" Style="{StaticResource AmberButton}" Margin="0,0,0,8" Click="DetailToggle_Click" Content="Compress" />
+                                        <Button x:Name="DetailAnalyze" Style="{StaticResource Ghost}" Margin="0,0,0,8" Click="Analyze_Click" Content="Analyze" />
+                                        <Button Style="{StaticResource Ghost}" Margin="0,0,0,8" Click="OpenFolder_Click" Content="Open folder" />
+                                        <Button x:Name="DetailExclude" Style="{StaticResource Ghost}" Margin="0" Click="Exclude_Click" Content="Exclude" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- ======================== Updates -->
+            <Grid x:Name="PageUpdates" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <DockPanel Margin="0,0,0,14">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Ghost}" Content="Check now" Click="CheckUpdates_Click"
+                                ToolTip="Re-measures compressed games and looks for new uncompressed data." />
+                        <Button Style="{StaticResource Primary}" Margin="0" Content="Recompress all" Click="RecompressAll_Click" />
+                    </StackPanel>
+                    <StackPanel>
+                        <TextBlock Text="Updates" Style="{StaticResource H1}" />
+                        <TextBlock Style="{StaticResource Caption}" FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap"
+                                   Text="A patch writes new, uncompressed files. Compressed games that received new data show up here; recompressing only touches what isn't compressed yet." />
+                    </StackPanel>
+                </DockPanel>
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="340" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Panel}" Padding="6" Margin="0,0,16,0">
+                        <Grid>
+                            <DataGrid x:Name="UpdatesGrid" Style="{StaticResource Table}" SelectionMode="Single" RowHeight="56"
+                                      AutomationProperties.Name="Games with updates" SelectionChanged="UpdatesGrid_SelectionChanged">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="Game" Width="2*" CellTemplate="{StaticResource GameCell}" />
+                                    <DataGridTemplateColumn Header="New data" Width="110">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate><TextBlock Text="{Binding NewDataText}" Foreground="{DynamicResource Amber}" FontFamily="{StaticResource Mono}" VerticalAlignment="Center" /></DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Compressed on" Width="140">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate><TextBlock Text="{Binding CompressedAtText}" Style="{StaticResource Caption}" VerticalAlignment="Center" /></DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="" Width="130">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate><Button Style="{StaticResource Ghost}" Padding="12,5" Content="Recompress" Click="RowRecompress_Click" VerticalAlignment="Center" /></DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <StackPanel x:Name="UpdatesEmpty" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <TextBlock Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="34" Foreground="{DynamicResource Violet}" HorizontalAlignment="Center" />
+                                <TextBlock Text="Nothing to recompress" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,10,0,4" />
+                                <TextBlock x:Name="UpdatesEmptyNote" Style="{StaticResource Caption}" FontSize="13" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource Panel}">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top">
+                                <TextBlock Text="New, uncompressed data" Style="{StaticResource Caption}" FontSize="13" />
+                                <TextBlock x:Name="UpdatesTotal" Style="{StaticResource Big}" Foreground="{DynamicResource Amber}" Text="0 MB" />
+                                <TextBlock x:Name="UpdatesCount" Style="{StaticResource Caption}" Margin="0,0,0,18" />
+                                <TextBlock x:Name="UpdatesHistoryTitle" Text="History" Style="{StaticResource H2}" />
+                            </StackPanel>
+                            <ItemsControl x:Name="UpdatesHistory">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,10">
+                                            <TextBlock><Run Text="{Binding TimeText, Mode=OneWay}" Foreground="{DynamicResource Muted}" /><Run Text="  " /><Run Text="{Binding KindText, Mode=OneWay}" Foreground="{DynamicResource Violet}" /></TextBlock>
+                                            <TextBlock Text="{Binding Details}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- ======================== Drives -->
+            <DockPanel x:Name="PageDrives" Visibility="Collapsed">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Margin="0" VerticalAlignment="Center" Click="AddLibrary_Click" AutomationProperties.Name="Add library folder"
+                            ToolTip="A folder where every subfolder is a game (your own library, ROMs per console, ...).">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" FontFamily="{StaticResource Icons}" Margin="0,0,8,0" VerticalAlignment="Center" /><TextBlock Text="Library folder" /></StackPanel>
+                    </Button>
+                    <StackPanel>
+                        <TextBlock Text="Drives" Style="{StaticResource H1}" />
+                        <TextBlock x:Name="DrivesSummary" Style="{StaticResource Caption}" FontSize="13" Margin="0,4,0,0" />
+                    </StackPanel>
+                </DockPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="DrivesList">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Panel}" Width="400" Margin="0,0,16,16">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <TextBlock Text="{Binding Format}" DockPanel.Dock="Right" Style="{StaticResource Caption}" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding Name}" FontSize="18" FontWeight="Bold" />
+                                        </DockPanel>
+                                        <Grid Height="12" Margin="0,12,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="{Binding BarOther}" />
+                                                <ColumnDefinition Width="{Binding BarGames}" />
+                                                <ColumnDefinition Width="{Binding BarFree}" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{DynamicResource BarBase}" CornerRadius="6,0,0,6" />
+                                            <Border Grid.Column="1" Background="{DynamicResource Violet}" />
+                                            <Border Grid.Column="2" Background="{DynamicResource FreeSpace}" CornerRadius="0,6,6,0" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding FreeText}" Style="{StaticResource Caption}" />
+                                        <WrapPanel Margin="0,12,0,0">
+                                            <TextBlock Text="{Binding GamesText}" Margin="0,0,18,0" />
+                                            <TextBlock Text="{Binding SavedText}" Foreground="{DynamicResource Saved}" Margin="0,0,18,0" />
+                                            <TextBlock Text="{Binding PotentialText}" Foreground="{DynamicResource Potential}" />
+                                        </WrapPanel>
+                                        <TextBlock x:Name="Warn" Text="{Binding Warning}" Foreground="{DynamicResource Coral}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                        <ItemsControl ItemsSource="{Binding Libraries}" Margin="0,14,0,0">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{DynamicResource Surface2}" CornerRadius="10" Padding="12,8" Margin="0,0,0,6">
+                                                        <DockPanel>
+                                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <Button Style="{StaticResource Round}" Content="&#xE838;" Click="OpenLibrary_Click" ToolTip="Open folder" AutomationProperties.Name="Open folder" />
+                                                                <Button x:Name="Rm" Style="{StaticResource Round}" Content="&#xE711;" Foreground="{DynamicResource Coral}" Margin="0" Click="RemoveLibrary_Click"
+                                                                        ToolTip="Remove the folder from the list, also after Scan (files stay). Add it again with + Library to bring it back." AutomationProperties.Name="Remove folder" />
+                                                            </StackPanel>
+                                                            <StackPanel>
+                                                                <TextBlock Text="{Binding Path}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
+                                                                <TextBlock Text="{Binding Info}" Style="{StaticResource Caption}" />
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                    </Border>
+                                                    <DataTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding Removable}" Value="False">
+                                                            <Setter TargetName="Rm" Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </DataTemplate.Triggers>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+
+            <!-- ======================== Activity -->
+            <DockPanel x:Name="PageActivity" Visibility="Collapsed">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Ghost}" Content="Export CSV" Click="ExportActivity_Click" />
+                        <Button Style="{StaticResource Ghost}" Margin="0" Content="Clear history" Click="ClearActivity_Click" />
+                    </StackPanel>
+                    <TextBlock Text="Activity" Style="{StaticResource H1}" VerticalAlignment="Center" />
+                </DockPanel>
+                <!-- today -->
+                <Border DockPanel.Dock="Top" Style="{StaticResource Panel}" Padding="20,14" Margin="0,0,0,14">
+                    <DockPanel>
+                        <TextBlock Text="Today" Style="{StaticResource H2}" Margin="0,0,30,0" VerticalAlignment="Center" />
+                        <UniformGrid Rows="1">
+                            <StackPanel><TextBlock x:Name="TodayScan" Style="{StaticResource Big}" FontSize="22" Text="0" /><TextBlock Text="scans" Style="{StaticResource Caption}" /></StackPanel>
+                            <StackPanel><TextBlock x:Name="TodayAnalyze" Style="{StaticResource Big}" FontSize="22" Text="0" /><TextBlock Text="analyses" Style="{StaticResource Caption}" /></StackPanel>
+                            <StackPanel><TextBlock x:Name="TodayCompress" Style="{StaticResource Big}" FontSize="22" Text="0" Foreground="{DynamicResource Saved}" /><TextBlock Text="compressions" Style="{StaticResource Caption}" /></StackPanel>
+                            <StackPanel><TextBlock x:Name="TodayDecompress" Style="{StaticResource Big}" FontSize="22" Text="0" /><TextBlock Text="decompressions" Style="{StaticResource Caption}" /></StackPanel>
+                            <StackPanel><TextBlock x:Name="TodayWarn" Style="{StaticResource Big}" FontSize="22" Text="0" Foreground="{DynamicResource Amber}" /><TextBlock Text="warnings" Style="{StaticResource Caption}" /></StackPanel>
+                            <StackPanel><TextBlock x:Name="TodayError" Style="{StaticResource Big}" FontSize="22" Text="0" Foreground="{DynamicResource Coral}" /><TextBlock Text="errors" Style="{StaticResource Caption}" /></StackPanel>
+                        </UniformGrid>
+                    </DockPanel>
+                </Border>
+                <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                    <RadioButton Style="{StaticResource Chip}" GroupName="Act" Content="All" Tag="" IsChecked="True" Checked="ActivityFilter_Checked" />
+                    <RadioButton Style="{StaticResource Chip}" GroupName="Act" Content="Compressions" Tag="Compress" Checked="ActivityFilter_Checked" />
+                    <RadioButton Style="{StaticResource Chip}" GroupName="Act" Content="Decompressions" Tag="Decompress" Checked="ActivityFilter_Checked" />
+                    <RadioButton Style="{StaticResource Chip}" GroupName="Act" Content="Analyses" Tag="Analyze" Checked="ActivityFilter_Checked" />
+                    <RadioButton Style="{StaticResource Chip}" GroupName="Act" Content="Scans" Tag="Scan" Checked="ActivityFilter_Checked" />
+                    <RadioButton Style="{StaticResource Chip}" GroupName="Act" Content="Warnings" Tag="Warning" Checked="ActivityFilter_Checked" />
+                    <RadioButton Style="{StaticResource Chip}" GroupName="Act" Content="Errors" Tag="Error" Checked="ActivityFilter_Checked" />
+                </WrapPanel>
+                <Border Style="{StaticResource Panel}" Padding="6">
+                    <DataGrid x:Name="ActivityGrid" Style="{StaticResource Table}" RowHeight="44" AutomationProperties.Name="Activity log">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="When" Binding="{Binding TimeText}" Width="150" FontFamily="{StaticResource Mono}" />
+                            <DataGridTextColumn Header="What" Binding="{Binding KindText}" Width="120" />
+                            <DataGridTextColumn Header="Game" Binding="{Binding Game}" Width="1.2*" />
+                            <DataGridTextColumn Header="Details" Binding="{Binding Details}" Width="2*" />
+                            <DataGridTemplateColumn Header="Result" Width="100" SortMemberPath="Status">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate><ContentPresenter ContentTemplate="{StaticResource ActivityChip}" VerticalAlignment="Center" /></DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+            </DockPanel>
+
+            <!-- ======================== Settings -->
+            <ScrollViewer x:Name="PageSettings" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="760" HorizontalAlignment="Left">
+                    <TextBlock Text="Settings" Style="{StaticResource H1}" Margin="0,0,0,16" />
+                    <Border Style="{StaticResource Panel}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Label Content="_Theme" Target="{Binding ElementName=ThemeSelect}" Padding="0" FontWeight="SemiBold" Foreground="{DynamicResource Fg}" />
+                            <ComboBox x:Name="ThemeSelect" Width="200" HorizontalAlignment="Left" Margin="0,8,0,8" SelectionChanged="Theme_Changed" />
+                            <TextBlock Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap"
+                                       Text="Plum: violet and amber on plum charcoal. Toxic neon: one neon aqua accent on near-black, with striped bars for space you could still win. Applies at once." />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Panel}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <Label Content="Compression _algorithm" Target="{Binding ElementName=Algorithm}" Padding="0" FontWeight="SemiBold" Foreground="{DynamicResource Fg}" />
+                            <ComboBox x:Name="Algorithm" Width="200" HorizontalAlignment="Left" Margin="0,8,0,8" SelectionChanged="Algorithm_Changed" />
+                            <TextBlock Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap"
+                                       Text="XPRESS4K: fastest, smallest gain. XPRESS8K: balanced (recommended). XPRESS16K: slightly bigger gain. LZX: biggest gain, slower to compress; its estimate is conservative, the real gain is usually larger." />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Panel}" Margin="0,0,0,12">
+                        <StackPanel>
+                            <CheckBox x:Name="AutoRecompress" Content="Recompress games automatically after updates" Click="Settings_Click" />
+                            <TextBlock Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap" Margin="28,2,0,14"
+                                       Text="When a compressed game's folder has been unchanged for 5 minutes after an update, it gets compressed again. Updates made while the app was closed show up in Updates at startup." />
+                            <CheckBox x:Name="IdleOnly" Content="Compress only while the PC is idle" Click="Settings_Click" />
+                            <TextBlock Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap" Margin="28,2,0,14"
+                                       Text="Queued compressions start only after 5 minutes without mouse or keyboard input. Analyses don't wait." />
+                            <CheckBox x:Name="MinimizeToTray" Content="Keep running in the notification area when the window is closed" Click="Settings_Click" />
+                            <TextBlock Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap" Margin="28,2,0,0"
+                                       Text="Needed for automatic recompression to work in the background. To quit completely: right-click the icon → Exit." />
+                            <CheckBox x:Name="StartWithWindows" Content="Start with Windows (in the notification area)" Click="StartWithWindows_Click" Margin="0,14,0,0" />
+                            <TextBlock Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap" Margin="28,2,0,0"
+                                       Text="Starts 20 seconds after you sign in, without a UAC prompt, so updates are caught as they happen." />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource Panel}">
+                        <StackPanel>
+                            <TextBlock Text="Saved data" FontWeight="SemiBold" />
+                            <TextBlock x:Name="StatePath" Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap" Margin="0,6,0,10" />
+                            <Button Style="{StaticResource Ghost}" HorizontalAlignment="Left" Margin="0" Content="Open data folder" Click="OpenStateFolder_Click" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ============================================================ queue drawer -->
+        <Border x:Name="QueueDrawer" Grid.Row="2" Background="{DynamicResource TopBg}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0"
+                Padding="28,16" Visibility="Collapsed" MaxHeight="320">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <TextBlock Text="When finished:" Style="{StaticResource Caption}" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ComboBox x:Name="WhenDone" Width="170" Margin="0,0,10,0" AutomationProperties.Name="What happens when the queue finishes" />
+                        <Button x:Name="AbortShutdown" Style="{StaticResource Ghost}" Content="Cancel shutdown" Click="AbortShutdown_Click" Visibility="Collapsed" />
+                        <Button Style="{StaticResource Ghost}" Margin="0" Content="Clear queue" Click="ClearQueue_Click" />
+                    </StackPanel>
+                    <TextBlock Text="Queue" Style="{StaticResource H2}" Margin="0" VerticalAlignment="Center" />
+                </DockPanel>
+                <TextBlock x:Name="QueueEmpty" DockPanel.Dock="Top" Text="The queue is empty." Style="{StaticResource Caption}" FontSize="13" />
+                <ListBox x:Name="QueueList" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" AutomationProperties.Name="Queued operations">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource Round}" Content="&#xE711;" Margin="0" Click="RemoveJob_Click" ToolTip="Remove from queue" AutomationProperties.Name="Remove from queue" />
+                                <TextBlock Text="{Binding Game.SizeText}" DockPanel.Dock="Right" FontFamily="{StaticResource Mono}" Foreground="{DynamicResource Muted}" Width="90" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Text}" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <!-- ============================================================ dock -->
+        <Border Grid.Row="3" Background="{DynamicResource TopBg}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
+            <DockPanel Margin="24,0">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="DockCpu" FontFamily="{StaticResource Mono}" Style="{StaticResource Caption}" Margin="0,0,16,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="DockRam" FontFamily="{StaticResource Mono}" Style="{StaticResource Caption}" Margin="0,0,16,0" VerticalAlignment="Center" />
+                    <Button x:Name="QueueToggle" Style="{StaticResource Ghost}" Padding="12,5" Click="QueueToggle_Click" AutomationProperties.Name="Show queue">
+                        <TextBlock x:Name="QueueToggleText" Text="Queue (0)" />
+                    </Button>
+                    <Button x:Name="CancelButton" Style="{StaticResource Ghost}" Padding="12,5" Margin="0" Content="Stop" IsEnabled="False" Click="Cancel_Click"
+                            ToolTip="Stops the current job and clears the queue. Files already compressed stay compressed." />
+                </StackPanel>
+                <Ellipse x:Name="DockDot" Width="10" Height="10" Fill="{DynamicResource BarBase}" Margin="0,0,12,0" VerticalAlignment="Center" />
+                <TextBlock x:Name="DockPercent" FontWeight="Bold" Foreground="{DynamicResource Amber}" Width="42" VerticalAlignment="Center" Visibility="Collapsed" />
+                <ProgressBar x:Name="DockProgress" Width="180" Height="6" MinHeight="6" Maximum="100" Margin="0,0,14,0" VerticalAlignment="Center" Visibility="Collapsed"
+                             Foreground="{DynamicResource Amber}" Background="{DynamicResource Surface2}" AutomationProperties.Name="Current job progress" />
+                <TextBlock x:Name="DockStatus" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="Starting…" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

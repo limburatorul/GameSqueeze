@@ -1,0 +1,37 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Only for the tray icon (NotifyIcon); WPF has none. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Application.ThemeMode (built-in Fluent dark theme) is still flagged experimental. -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>icon\gamesqueeze.ico</ApplicationIcon>
+    <Version>1.3.3</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Keep WinForms/Drawing out of global usings so Button, Application etc. stay the WPF ones. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Window/taskbar icon, tray icon and the logo in the top bar -->
+    <Resource Include="icon\gamesqueeze.ico" />
+    <Resource Include="icon\gamesqueeze-64.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Build output folders that live next to the project -->
+    <Compile Remove="publish\**;installer\**" />
+    <None Remove="publish\**;installer\**" />
+  </ItemGroup>
+
+</Project>
