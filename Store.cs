@@ -14,6 +14,8 @@ public class Settings
     public List<string> LibraryFolders { get; set; } = [];
     /// <summary>Launcher libraries the user removed from the list: skipped by every scan.</summary>
     public List<string> HiddenLibraries { get; set; } = [];
+    /// <summary>Folders searched (with subfolders) on the ROMs page.</summary>
+    public List<string> RomFolders { get; set; } = [];
 }
 
 /// <summary>Kind: Scan, Analyze, Compress, Decompress, Warning, Error. Status: Completed, Warning, Error, Canceled.</summary>

@@ -6,6 +6,7 @@ Windows app that compresses installed games with the built-in WOF compression (t
 - Estimates the gain before compressing; results are cached
 - Queue, idle-only mode, tray icon, notifications
 - Recompresses games after updates
+- Converts ROMs separately (PS1/PS2/PSP/Dreamcast to CHD, Xbox to XISO, Xbox 360 to Games on Demand); originals are kept
 - Updates itself from GitHub Releases
 
 Games on network drives cannot be compressed (Windows does not support WOF over SMB).

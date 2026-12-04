@@ -122,6 +122,7 @@
                 <StackPanel Orientation="Horizontal">
                     <RadioButton Style="{StaticResource Tab}" Content="Home" Tag="Home" IsChecked="True" Checked="Tab_Checked" />
                     <RadioButton Style="{StaticResource Tab}" Content="Library" Tag="Library" Checked="Tab_Checked" />
+                    <RadioButton Style="{StaticResource Tab}" Content="ROMs" Tag="Roms" Checked="Tab_Checked" />
                     <RadioButton x:Name="TabUpdates" Style="{StaticResource Tab}" Content="Updates" Tag="Updates" Checked="Tab_Checked" />
                     <RadioButton Style="{StaticResource Tab}" Content="Drives" Tag="Drives" Checked="Tab_Checked" />
                     <RadioButton Style="{StaticResource Tab}" Content="Activity" Tag="Activity" Checked="Tab_Checked" />
@@ -560,6 +561,91 @@
                         </DockPanel>
                     </Border>
                 </Grid>
+            </Grid>
+
+            <!-- ======================== ROMs -->
+            <Grid x:Name="PageRoms" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <DockPanel Margin="0,0,0,14">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Ghost}" Content="+ ROM folder" Click="AddRomFolder_Click" />
+                        <Button Style="{StaticResource Ghost}" Content="Scan" Click="ScanRoms_Click" />
+                        <Button x:Name="RomStop" Style="{StaticResource Ghost}" Content="Stop" Click="StopRoms_Click" IsEnabled="False" />
+                        <Button Style="{StaticResource Primary}" Margin="0" Content="Convert all" Click="ConvertAllRoms_Click" />
+                    </StackPanel>
+                    <StackPanel>
+                        <TextBlock Text="ROMs" Style="{StaticResource H1}" />
+                        <TextBlock Style="{StaticResource Caption}" FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap"
+                                   Text="Disc images converted to formats emulators read directly: PS1, PS2, PSP and Dreamcast to CHD, Xbox to trimmed XISO, Xbox 360 to Games on Demand. Lossless; the originals are kept, delete them yourself once the emulator runs the new file. Works on network drives too." />
+                    </StackPanel>
+                </DockPanel>
+                <DockPanel Grid.Row="1" Margin="0,0,0,12">
+                    <TextBlock x:Name="RomSummary" DockPanel.Dock="Right" Foreground="{DynamicResource Saved}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <ItemsControl x:Name="RomFolders">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{DynamicResource Surface2}" CornerRadius="10" Padding="12,4,4,4" Margin="0,0,8,6">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+                                        <Button Style="{StaticResource Round}" Content="&#xE711;" Foreground="{DynamicResource Coral}" Margin="6,0,0,0" Click="RemoveRomFolder_Click"
+                                                ToolTip="Remove from the list (files stay)" AutomationProperties.Name="Remove ROM folder" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </DockPanel>
+                <Border Grid.Row="2" Style="{StaticResource Panel}" Padding="6">
+                    <Grid>
+                        <DataGrid x:Name="RomsGrid" Style="{StaticResource Table}" SelectionMode="Extended" RowHeight="52" AutomationProperties.Name="ROMs">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="ROM" Width="2*" SortMemberPath="Name">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Folder}" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="System" Width="100" Binding="{Binding Platform}" />
+                                <DataGridTemplateColumn Header="Size" Width="100" SortMemberPath="Size">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate><TextBlock Text="{Binding SizeText}" FontFamily="{StaticResource Mono}" VerticalAlignment="Center" /></DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Result" Width="1.6*" SortMemberPath="OutputSize">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock x:Name="T" Text="{Binding ResultText}" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Converted}" Value="True"><Setter TargetName="T" Property="Foreground" Value="{DynamicResource Saved}" /></DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="" Width="110">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Button x:Name="B" Style="{StaticResource Ghost}" Padding="12,5" Content="Convert" Click="RowConvertRom_Click" VerticalAlignment="Center" />
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Converted}" Value="True"><Setter TargetName="B" Property="Visibility" Value="Hidden" /></DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock x:Name="RomsEmpty" Style="{StaticResource Caption}" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Text="Add a folder with your ROMs (local or on the NAS). Subfolders are searched too." />
+                    </Grid>
+                </Border>
             </Grid>
 
             <!-- ======================== Drives -->

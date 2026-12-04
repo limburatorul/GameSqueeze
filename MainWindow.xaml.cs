@@ -1057,6 +1057,123 @@ public partial class MainWindow : Window
         OpenInExplorer(dir);
     }
 
+    // ---------------------------------------------------------------- ROMs
+
+    private CancellationTokenSource? _romCts;
+
+    private async Task ScanRoms()
+    {
+        RomFolders.ItemsSource = Settings.RomFolders.ToList();
+        RomSummary.Text = "Scanning…";
+        var folders = Settings.RomFolders.Where(Directory.Exists).ToList();
+        var roms = await Task.Run(() => folders.SelectMany(Roms.Scan).DistinctBy(r => r.Path, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(r => r.Platform).ThenBy(r => r.Name).ToList());
+        RomsGrid.ItemsSource = roms;
+        RomsEmpty.Visibility = roms.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateRomSummary();
+    }
+
+    private void UpdateRomSummary()
+    {
+        if (RomsGrid.ItemsSource is not List<Rom> roms) return;
+        var done = roms.Where(r => r.Converted).ToList();
+        RomSummary.Text = $"{roms.Count} ROMs · {done.Count} converted · saved {Library.Gb(done.Sum(r => Math.Max(0, r.Size - r.OutputSize)))}";
+    }
+
+    private async void ScanRoms_Click(object sender, RoutedEventArgs e) => await ScanRoms();
+
+    private async void AddRomFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFolderDialog { Title = "Choose a folder with ROMs (subfolders are searched too)" };
+        if (dlg.ShowDialog(this) != true) return;
+        var path = Path.GetFullPath(dlg.FolderName).TrimEnd('\\');
+        if (!Settings.RomFolders.Contains(path, StringComparer.OrdinalIgnoreCase)) Settings.RomFolders.Add(path);
+        Save();
+        await ScanRoms();
+    }
+
+    private async void RemoveRomFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not string path) return;
+        Settings.RomFolders.RemoveAll(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
+        Save();
+        await ScanRoms();
+    }
+
+    private async void RowConvertRom_Click(object sender, RoutedEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is Rom r) await ConvertRoms([r]);
+    }
+
+    private async void ConvertAllRoms_Click(object sender, RoutedEventArgs e)
+    {
+        if (RomsGrid.ItemsSource is not List<Rom> roms) return;
+        var selected = RomsGrid.SelectedItems.Cast<Rom>().ToList();
+        await ConvertRoms((selected.Count > 1 ? selected : roms).Where(r => !r.Converted).ToList());
+    }
+
+    private void StopRoms_Click(object sender, RoutedEventArgs e) => _romCts?.Cancel();
+
+    /// <summary>One ROM at a time: chdman already uses every core, and parallel runs on a NAS only fight for the disk.</summary>
+    private async Task ConvertRoms(List<Rom> roms)
+    {
+        if (_romCts != null) { foreach (var r in roms) _romBacklog.Add(r); SetRomActivity(roms, "Queued"); return; }
+        _romCts = new CancellationTokenSource();
+        RomStop.IsEnabled = true;
+        _romBacklog.AddRange(roms);
+        SetRomActivity(roms, "Queued");
+        int ok = 0, failed = 0;
+        try
+        {
+            while (_romBacklog.Count > 0)
+            {
+                var r = _romBacklog[0];
+                _romBacklog.RemoveAt(0);
+                if (r.Converted) { SetRomActivity([r], null); continue; }
+                SetRomActivity([r], $"Converting to {r.Format}…");
+                var progress = new Progress<double>(p => SetRomActivity([r], $"Converting to {r.Format}… {p:0}%"));
+                string? error;
+                try { error = await Roms.Convert(r, ((IProgress<double>)progress).Report, _romCts.Token); }
+                catch (IOException ex) { error = ex.Message; }
+                catch (UnauthorizedAccessException ex) { error = ex.Message; }
+                if (error == null)
+                {
+                    r.OutputSize = File.Exists(r.Output) ? new FileInfo(r.Output).Length
+                        : Directory.EnumerateFiles(r.Output, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length);
+                    ok++;
+                    AddActivity("Compress", r.Name, $"ROM converted to {r.Format}: {Library.Gb(r.Size)} → {Library.Gb(r.OutputSize)}.");
+                }
+                else
+                {
+                    failed++;
+                    AddActivity("Error", r.Name, $"ROM conversion failed: {error}. The original is untouched.", "Error");
+                }
+                SetRomActivity([r], error == null ? null : $"Failed: {error}");
+                UpdateRomSummary();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            SetRomActivity(_romBacklog, null);
+            foreach (var r in roms.Where(r => r.Activity?.StartsWith("Converting") == true)) { r.Activity = "Stopped"; r.Notify(); }
+            _romBacklog.Clear();
+        }
+        finally
+        {
+            _romCts.Dispose();
+            _romCts = null;
+            RomStop.IsEnabled = false;
+        }
+        if (ok + failed > 0 && !IsActive) Notice.Post("ROMs converted", $"{ok} converted" + (failed > 0 ? $", {failed} failed" : "") + ".", failed > 0);
+    }
+
+    private readonly List<Rom> _romBacklog = [];
+
+    private static void SetRomActivity(IEnumerable<Rom> roms, string? text)
+    {
+        foreach (var r in roms) { r.Activity = text; r.Notify(); }
+    }
+
     // ---------------------------------------------------------------- navigation
 
     private void Tab_Checked(object sender, RoutedEventArgs e)
@@ -1071,6 +1188,8 @@ public partial class MainWindow : Window
         PageHome.Visibility = page == "Home" ? Visibility.Visible : Visibility.Collapsed;
         PageLibrary.Visibility = page == "Library" ? Visibility.Visible : Visibility.Collapsed;
         PageUpdates.Visibility = page == "Updates" ? Visibility.Visible : Visibility.Collapsed;
+        PageRoms.Visibility = page == "Roms" ? Visibility.Visible : Visibility.Collapsed;
+        if (page == "Roms" && RomsGrid.ItemsSource == null) _ = ScanRoms();
         PageDrives.Visibility = page == "Drives" ? Visibility.Visible : Visibility.Collapsed;
         PageActivity.Visibility = page == "Activity" ? Visibility.Visible : Visibility.Collapsed;
         PageSettings.Visibility = page == "Settings" ? Visibility.Visible : Visibility.Collapsed;
