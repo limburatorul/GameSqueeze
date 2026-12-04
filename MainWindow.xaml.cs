@@ -1126,6 +1126,41 @@ public partial class MainWindow : Window
 
     private void StopRoms_Click(object sender, RoutedEventArgs e) => _romCts?.Cancel();
 
+    private async void DeleteRomOriginal_Click(object sender, RoutedEventArgs e) => await DeleteRoms(sender, original: true);
+    private async void DeleteRomConverted_Click(object sender, RoutedEventArgs e) => await DeleteRoms(sender, original: false);
+
+    /// <summary>Deletes the clicked ROM's files, or those of every selected ROM when the clicked row is part of a selection.</summary>
+    private async Task DeleteRoms(object sender, bool original)
+    {
+        if (((FrameworkElement)sender).DataContext is not Rom clicked) return;
+        var selected = RomsGrid.SelectedItems.Cast<Rom>().ToList();
+        var roms = (selected.Contains(clicked) ? selected : [clicked])
+            .Where(r => !r.HasProgress && !_romBacklog.Contains(r) && (original ? !r.Orphan : r.Converted)).ToList();
+        if (roms.Count == 0) return;
+
+        long bytes = original ? roms.Sum(r => r.Size) : roms.Sum(r => r.OutputSize);
+        var what = original ? "original (uncompressed)" : "converted (compressed)";
+        var unconverted = original ? roms.Count(r => !r.Converted) : 0;
+        var network = roms.Any(r => new DriveInfo(Path.GetPathRoot(r.Path)!).DriveType == DriveType.Network || r.Path.StartsWith(@"\\"));
+        var msg = $"Delete the {what} files of {(roms.Count == 1 ? roms[0].Name : $"{roms.Count} ROMs")} ({Library.Gb(bytes)})?\n\n" +
+                  (unconverted > 0 ? $"{unconverted} of them have no converted copy: the game will be gone.\n\n" : "") +
+                  (network ? "Files on a network drive are deleted permanently (no Recycle Bin)." : "They go to the Recycle Bin.");
+        if (MessageBox.Show(this, msg, "GameSqueeze", MessageBoxButton.YesNo, unconverted > 0 || network ? MessageBoxImage.Warning : MessageBoxImage.Question,
+                            MessageBoxResult.No) != MessageBoxResult.Yes) return;
+
+        long freed = 0;
+        foreach (var r in roms)
+        {
+            try { freed += await Task.Run(() => Roms.Delete(r, original)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+            {
+                AddActivity("Error", r.Name, $"Could not delete the {what} files: {ex.Message}", "Error");
+            }
+        }
+        AddActivity("Scan", "", $"Deleted the {what} files of {roms.Count} ROM(s), {Library.Gb(freed)} freed.");
+        await ScanRoms();
+    }
+
     /// <summary>One ROM at a time: chdman already uses every core, and parallel runs on a NAS only fight for the disk.</summary>
     private async Task ConvertRoms(List<Rom> roms)
     {

@@ -645,12 +645,26 @@
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="" Width="110">
+                                <DataGridTemplateColumn Header="" Width="190">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
-                                            <Button x:Name="B" Style="{StaticResource Ghost}" Padding="12,5" Content="Convert" Click="RowConvertRom_Click" VerticalAlignment="Center" />
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button x:Name="B" Style="{StaticResource Ghost}" Padding="12,5" Content="Convert" Click="RowConvertRom_Click" />
+                                                <Button x:Name="DelOrig" Style="{StaticResource Round}" Content="&#xE74D;" Foreground="{DynamicResource Coral}" Click="DeleteRomOriginal_Click"
+                                                        ToolTip="Delete the original (uncompressed) files" AutomationProperties.Name="Delete original" />
+                                                <Button x:Name="DelConv" Style="{StaticResource Round}" Content="&#xE74D;" Foreground="{DynamicResource Saved}" Click="DeleteRomConverted_Click" Visibility="Collapsed"
+                                                        ToolTip="Delete the converted (compressed) file" AutomationProperties.Name="Delete converted" />
+                                            </StackPanel>
                                             <DataTemplate.Triggers>
-                                                <DataTrigger Binding="{Binding Converted}" Value="True"><Setter TargetName="B" Property="Visibility" Value="Hidden" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding Converted}" Value="True">
+                                                    <Setter TargetName="B" Property="Visibility" Value="Collapsed" />
+                                                    <Setter TargetName="DelConv" Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Orphan}" Value="True"><Setter TargetName="DelOrig" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding HasProgress}" Value="True">
+                                                    <Setter TargetName="DelOrig" Property="IsEnabled" Value="False" />
+                                                    <Setter TargetName="DelConv" Property="IsEnabled" Value="False" />
+                                                </DataTrigger>
                                             </DataTemplate.Triggers>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>

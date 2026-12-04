@@ -24,6 +24,8 @@ public class Rom : INotifyPropertyChanged
     public long Estimate { get; set; } = -1;
     /// <summary>0..100 while converting, -1 otherwise.</summary>
     public double Progress { get; set; } = -1;
+    /// <summary>Only the converted file is left (its original was deleted).</summary>
+    public bool Orphan { get; init; }
 
     public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
     public string Folder => System.IO.Path.GetDirectoryName(Path) ?? "";
@@ -43,7 +45,7 @@ public class Rom : INotifyPropertyChanged
     public double BarSavedMin => Saved > 0 ? 6 : 0;
     public double BarPotentialMin => Gain > 0 ? 6 : 0;
     private static System.Windows.GridLength Star(long v) => new(Math.Max(0, v), System.Windows.GridUnitType.Star);
-    public string ResultLine1 => Activity ?? (Converted ? $"{Library.Gb(Saved)} saved ({Library.Pct(Pct(Saved))}) · {Format}"
+    public string ResultLine1 => Activity ?? (Orphan ? $"{Format} only, the original was deleted" : Converted ? $"{Library.Gb(Saved)} saved ({Library.Pct(Pct(Saved))}) · {Format}"
         : Estimate >= 0 ? $"~{Library.Gb(Gain)} potential ({Library.ApproxPct(Pct(Gain))}) · {Format}" : "Measuring…");
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -53,7 +55,7 @@ public class Rom : INotifyPropertyChanged
 public static class Roms
 {
     /// <summary>The files a conversion reads: the image itself, plus the tracks a .cue / .gdi points to.</summary>
-    public static IEnumerable<FileInfo> SourceFiles(Rom rom) =>
+    public static IEnumerable<FileInfo> SourceFiles(Rom rom) => rom.Orphan ? [] :
         (rom.Kind == "CD" ? TrackFiles(rom.Path).Where(File.Exists).Append(rom.Path) : [rom.Path]).Select(f => new FileInfo(f));
 
     private static string Tool(string exe) => Path.Combine(AppContext.BaseDirectory, "tools", exe);
@@ -76,7 +78,41 @@ public static class Roms
             };
             if (rom != null) list.Add(rom);
         }
+        // Converted files whose original was deleted: listed so they can still be seen and deleted.
+        var outputs = list.Select(r => r.Output).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in Directory.EnumerateFiles(folder, "*", Deep))
+        {
+            bool xiso = f.EndsWith(".xiso.iso", StringComparison.OrdinalIgnoreCase);
+            if ((xiso || f.EndsWith(".chd", StringComparison.OrdinalIgnoreCase)) && !outputs.Contains(f) && !f.Contains(".gsq-tmp"))
+                list.Add(new Rom { Path = f, Kind = xiso ? "Xbox" : "CD", Platform = "Converted only", Size = Length(f), Output = f, OutputSize = Length(f), Orphan = true });
+        }
         return list;
+    }
+
+    /// <summary>
+    /// Deletes a ROM's original files or its converted output: to the Recycle Bin on local drives,
+    /// permanently on network drives (they have no Recycle Bin). Returns the bytes freed.
+    /// </summary>
+    public static long Delete(Rom rom, bool original)
+    {
+        long freed = 0;
+        if (original)
+            foreach (var f in SourceFiles(rom).Where(f => f.Exists))
+            {
+                freed += f.Length;
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(f.FullName, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+            }
+        else if (Directory.Exists(rom.Output))
+        {
+            freed = Directory.EnumerateFiles(rom.Output, "*", Deep).Sum(Length);
+            Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(rom.Output, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        }
+        else if (File.Exists(rom.Output))
+        {
+            freed = Length(rom.Output);
+            Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(rom.Output, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+        }
+        return freed;
     }
 
     private static Rom Make(string path, string kind, string system, long size)
