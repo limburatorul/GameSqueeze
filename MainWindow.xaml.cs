@@ -163,7 +163,7 @@ public partial class MainWindow : Window
                 return;
             }
         }
-        if (_working) return; // never interrupt a compression; the next hourly check installs it
+        if (_working || _romCts != null) return; // never interrupt a compression or ROM conversion; the next hourly check installs it
         Process.Start(new ProcessStartInfo(_pendingSetup, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS") { UseShellExecute = true });
     }
 

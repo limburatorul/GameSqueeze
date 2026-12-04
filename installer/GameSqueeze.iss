@@ -2,7 +2,7 @@
 ;                              then compile this file with Inno Setup 6 (ISCC.exe).
 
 #define AppName "GameSqueeze"
-#define AppVersion "1.4.0"
+#define AppVersion "1.4.1"
 #define AppExe "GameSqueeze.exe"
 
 [Setup]
