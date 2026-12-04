@@ -1071,13 +1071,25 @@ public partial class MainWindow : Window
         RomsGrid.ItemsSource = roms;
         RomsEmpty.Visibility = roms.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateRomSummary();
+
+        // Potential gain, sampled like the PC games (LZX-sized chunks stand in for CHD's LZMA/zlib hunks).
+        foreach (var r in roms.Where(r => !r.Converted))
+        {
+            if (RomsGrid.ItemsSource != roms) return; // rescanned meanwhile
+            try { r.Estimate = await Task.Run(() => Library.Estimate(Roms.SourceFiles(r), "LZX", new Progress<long>(), CancellationToken.None)); }
+            catch (IOException ex) { Debug.WriteLine(ex); continue; }
+            r.Notify();
+            UpdateRomSummary();
+        }
     }
 
     private void UpdateRomSummary()
     {
         if (RomsGrid.ItemsSource is not List<Rom> roms) return;
-        var done = roms.Where(r => r.Converted).ToList();
-        RomSummary.Text = $"{roms.Count} ROMs · {done.Count} converted · saved {Library.Gb(done.Sum(r => Math.Max(0, r.Size - r.OutputSize)))}";
+        long size = roms.Sum(r => r.Size), saved = roms.Sum(r => r.Saved), potential = roms.Sum(r => Math.Max(0, r.Gain));
+        double Pct(long v) => size == 0 ? 0 : 100.0 * v / size;
+        RomSummary.Text = $"{roms.Count} ROMs · {Library.Gb(size)} · saved {Library.Gb(saved)} ({Library.Pct(Pct(saved))}) · " +
+                          $"potential ~{Library.Gb(potential)} ({Library.ApproxPct(Pct(potential))})";
     }
 
     private async void ScanRoms_Click(object sender, RoutedEventArgs e) => await ScanRoms();
@@ -1131,7 +1143,8 @@ public partial class MainWindow : Window
                 _romBacklog.RemoveAt(0);
                 if (r.Converted) { SetRomActivity([r], null); continue; }
                 SetRomActivity([r], $"Converting to {r.Format}…");
-                var progress = new Progress<double>(p => SetRomActivity([r], $"Converting to {r.Format}… {p:0}%"));
+                r.Progress = 0;
+                var progress = new Progress<double>(p => { r.Progress = p; SetRomActivity([r], $"Converting to {r.Format}… {p:0}%"); });
                 string? error;
                 try { error = await Roms.Convert(r, ((IProgress<double>)progress).Report, _romCts.Token); }
                 catch (IOException ex) { error = ex.Message; }
@@ -1148,6 +1161,7 @@ public partial class MainWindow : Window
                     failed++;
                     AddActivity("Error", r.Name, $"ROM conversion failed: {error}. The original is untouched.", "Error");
                 }
+                r.Progress = -1;
                 SetRomActivity([r], error == null ? null : $"Failed: {error}");
                 UpdateRomSummary();
             }
@@ -1155,7 +1169,7 @@ public partial class MainWindow : Window
         catch (OperationCanceledException)
         {
             SetRomActivity(_romBacklog, null);
-            foreach (var r in roms.Where(r => r.Activity?.StartsWith("Converting") == true)) { r.Activity = "Stopped"; r.Notify(); }
+            foreach (var r in roms.Where(r => r.Activity?.StartsWith("Converting") == true)) { r.Progress = -1; r.Activity = "Stopped"; r.Notify(); }
             _romBacklog.Clear();
         }
         finally

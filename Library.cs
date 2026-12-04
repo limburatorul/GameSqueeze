@@ -439,7 +439,10 @@ public static partial class Library
     /// up to 256 evenly spaced chunks per file, so huge archives are sampled, not read whole.
     /// </summary>
     /// <param name="bytesDone">Reports bytes of files processed so far, at most ~5 times a second.</param>
-    public static long Estimate(string dir, string algorithm, IProgress<long> bytesDone, CancellationToken ct)
+    public static long Estimate(string dir, string algorithm, IProgress<long> bytesDone, CancellationToken ct) =>
+        Estimate(new DirectoryInfo(dir).EnumerateFiles("*", AllFiles), algorithm, bytesDone, ct);
+
+    public static long Estimate(IEnumerable<FileInfo> files, string algorithm, IProgress<long> bytesDone, CancellationToken ct)
     {
         if (!CreateCompressor(CompressAlgorithmXpressHuff | CompressRaw, 0, out var h))
             throw new InvalidOperationException($"CreateCompressor failed ({Marshal.GetLastPInvokeError()}).");
@@ -450,7 +453,7 @@ public static partial class Library
             var dst = new byte[chunk * 2];
             long total = 0, done = 0;
             var lastReport = Stopwatch.StartNew();
-            foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", AllFiles))
+            foreach (var f in files)
             {
                 ct.ThrowIfCancellationRequested();
                 total += EstimateFile(h, f, src, dst);

@@ -20,15 +20,31 @@ public class Rom : INotifyPropertyChanged
     public string Output { get; init; } = "";
     public long OutputSize { get; set; } = -1; // -1: not converted
     public string? Activity { get; set; }
+    /// <summary>Estimated size after converting (sampled, like the PC games), -1 until measured.</summary>
+    public long Estimate { get; set; } = -1;
+    /// <summary>0..100 while converting, -1 otherwise.</summary>
+    public double Progress { get; set; } = -1;
 
     public string Name => System.IO.Path.GetFileNameWithoutExtension(Path);
     public string Folder => System.IO.Path.GetDirectoryName(Path) ?? "";
     public bool Converted => OutputSize >= 0;
     public string SizeText => Library.Gb(Size);
     public string Format => Kind switch { "Xbox" => "XISO", "X360" => "GOD", _ => "CHD" };
-    public string ResultText => Activity ?? (Converted
-        ? $"{Format} {Library.Gb(OutputSize)} · saved {Library.Gb(Math.Max(0, Size - OutputSize))} ({Library.Pct(Size == 0 ? 0 : 100.0 * (Size - OutputSize) / Size)})"
-        : "Not converted");
+    public long Saved => Converted ? Math.Max(0, Size - OutputSize) : 0;
+    public long Gain => Converted || Estimate < 0 ? -1 : Math.Max(0, Size - Estimate);
+    private double Pct(long v) => Size <= 0 ? 0 : 100.0 * v / Size;
+
+    // Same space bar and wording as the PC games: on disk | saved | could still save.
+    public string Status => Converted ? "Compressed" : Estimate >= 0 ? "Analyzed" : "Unknown";
+    public bool HasProgress => Progress >= 0;
+    public System.Windows.GridLength BarDisk => Star(Converted ? OutputSize : Gain >= 0 ? Estimate : Size);
+    public System.Windows.GridLength BarSaved => Star(Saved);
+    public System.Windows.GridLength BarPotential => Star(Math.Max(0, Gain));
+    public double BarSavedMin => Saved > 0 ? 6 : 0;
+    public double BarPotentialMin => Gain > 0 ? 6 : 0;
+    private static System.Windows.GridLength Star(long v) => new(Math.Max(0, v), System.Windows.GridUnitType.Star);
+    public string ResultLine1 => Activity ?? (Converted ? $"{Library.Gb(Saved)} saved ({Library.Pct(Pct(Saved))}) · {Format}"
+        : Estimate >= 0 ? $"~{Library.Gb(Gain)} potential ({Library.ApproxPct(Pct(Gain))}) · {Format}" : "Measuring…");
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public void Notify() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(""));
@@ -36,6 +52,10 @@ public class Rom : INotifyPropertyChanged
 
 public static class Roms
 {
+    /// <summary>The files a conversion reads: the image itself, plus the tracks a .cue / .gdi points to.</summary>
+    public static IEnumerable<FileInfo> SourceFiles(Rom rom) =>
+        (rom.Kind == "CD" ? TrackFiles(rom.Path).Where(File.Exists).Append(rom.Path) : [rom.Path]).Select(f => new FileInfo(f));
+
     private static string Tool(string exe) => Path.Combine(AppContext.BaseDirectory, "tools", exe);
     private static readonly EnumerationOptions Deep = new() { RecurseSubdirectories = true, IgnoreInaccessible = true };
 

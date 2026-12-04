@@ -620,12 +620,27 @@
                                         <DataTemplate><TextBlock Text="{Binding SizeText}" FontFamily="{StaticResource Mono}" VerticalAlignment="Center" /></DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
-                                <DataGridTemplateColumn Header="Result" Width="1.6*" SortMemberPath="OutputSize">
+                                <DataGridTemplateColumn Header="Space" Width="1.6*" SortMemberPath="Gain">
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
-                                            <TextBlock x:Name="T" Text="{Binding ResultText}" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            <Grid VerticalAlignment="Center" Margin="0,0,16,0">
+                                                <StackPanel x:Name="Space">
+                                                    <ContentPresenter ContentTemplate="{StaticResource SpaceBar}" />
+                                                    <TextBlock x:Name="L" Text="{Binding ResultLine1}" FontSize="11" Margin="0,5,0,0" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <StackPanel x:Name="Prog" Visibility="Collapsed">
+                                                    <ProgressBar Value="{Binding Progress, Mode=OneWay}" Maximum="100" Height="8" MinHeight="8" Foreground="{DynamicResource Amber}" Background="{DynamicResource Surface2}"
+                                                                 AutomationProperties.Name="{Binding Activity}" />
+                                                    <TextBlock Text="{Binding Activity}" FontSize="11" Margin="0,5,0,0" Foreground="{DynamicResource Amber}" />
+                                                </StackPanel>
+                                            </Grid>
                                             <DataTemplate.Triggers>
-                                                <DataTrigger Binding="{Binding Converted}" Value="True"><Setter TargetName="T" Property="Foreground" Value="{DynamicResource Saved}" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding Status}" Value="Compressed"><Setter TargetName="L" Property="Foreground" Value="{DynamicResource Saved}" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding Status}" Value="Analyzed"><Setter TargetName="L" Property="Foreground" Value="{DynamicResource Potential}" /></DataTrigger>
+                                                <DataTrigger Binding="{Binding HasProgress}" Value="True">
+                                                    <Setter TargetName="Space" Property="Visibility" Value="Collapsed" />
+                                                    <Setter TargetName="Prog" Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
                                             </DataTemplate.Triggers>
                                         </DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
