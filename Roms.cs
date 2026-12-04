@@ -84,7 +84,7 @@ public static class Roms
         {
             bool xiso = f.EndsWith(".xiso.iso", StringComparison.OrdinalIgnoreCase);
             if ((xiso || f.EndsWith(".chd", StringComparison.OrdinalIgnoreCase)) && !outputs.Contains(f) && !f.Contains(".gsq-tmp"))
-                list.Add(new Rom { Path = f, Kind = xiso ? "Xbox" : "CD", Platform = "Converted only", Size = Length(f), Output = f, OutputSize = Length(f), Orphan = true });
+                list.Add(new Rom { Path = f, Kind = xiso ? "Xbox" : "CD", Platform = Path.GetFileName(Path.GetDirectoryName(f)) ?? "", Size = Length(f), Output = f, OutputSize = Length(f), Orphan = true });
         }
         return list;
     }

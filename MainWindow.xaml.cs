@@ -1064,7 +1064,7 @@ public partial class MainWindow : Window
     private async Task ScanRoms()
     {
         RomFolders.ItemsSource = Settings.RomFolders.ToList();
-        RomSummary.Text = "Scanning…";
+        RomTotalNote.Text = "Scanning…";
         var folders = Settings.RomFolders.Where(Directory.Exists).ToList();
         var roms = await Task.Run(() => folders.SelectMany(Roms.Scan).DistinctBy(r => r.Path, StringComparer.OrdinalIgnoreCase)
             .OrderBy(r => r.Platform).ThenBy(r => r.Name).ToList());
@@ -1086,11 +1086,32 @@ public partial class MainWindow : Window
     private void UpdateRomSummary()
     {
         if (RomsGrid.ItemsSource is not List<Rom> roms) return;
-        long size = roms.Sum(r => r.Size), saved = roms.Sum(r => r.Saved), potential = roms.Sum(r => Math.Max(0, r.Gain));
+        // Converted ROMs count once: as their original size (what the library would take unconverted).
+        long size = roms.Where(r => !r.Orphan).Sum(r => r.Size), saved = roms.Sum(r => r.Saved), potential = roms.Sum(r => Math.Max(0, r.Gain));
+        long onDisk = roms.Sum(r => (r.Orphan ? 0 : r.Size) + (r.Converted ? r.OutputSize : 0));
         double Pct(long v) => size == 0 ? 0 : 100.0 * v / size;
-        RomSummary.Text = $"{roms.Count} ROMs · {Library.Gb(size)} · saved {Library.Gb(saved)} ({Library.Pct(Pct(saved))}) · " +
-                          $"potential ~{Library.Gb(potential)} ({Library.ApproxPct(Pct(potential))})";
+        RomSaved.Text = Library.Gb(saved);
+        RomSavedNote.Text = $"{roms.Count(r => r.Converted && !r.Orphan)} ROMs converted · {Library.Pct(Pct(saved))}" +
+                            (roms.Count(r => r.Orphan) is > 0 and var orphans ? $" · {orphans} already converted before (saving unknown)" : "");
+        RomPotential.Text = "~" + Library.Gb(potential);
+        RomPotentialNote.Text = $"from {roms.Count(r => r.Gain >= 0)} analyzed ROMs · {Library.ApproxPct(Pct(potential))}" +
+                                (roms.Count(r => !r.Converted && r.Estimate < 0) is > 0 and var n ? $" · {n} measuring" : "");
+        RomTotal.Text = Library.Gb(onDisk);
+        RomTotalNote.Text = $"{roms.Count} ROMs in {Settings.RomFolders.Count} folders" +
+                            (roms.Any(r => r.Converted && !r.Orphan) ? " · originals and converted copies both count" : "");
+        var cols = RomBar.ColumnDefinitions;
+        cols[0].Width = new GridLength(saved, GridUnitType.Star);
+        cols[1].Width = new GridLength(potential, GridUnitType.Star);
+        cols[2].Width = new GridLength(Math.Max(0, size - saved - potential), GridUnitType.Star);
     }
+
+    private async void DeleteAllOriginals_Click(object sender, RoutedEventArgs e) =>
+        await DeleteRoms(AllRoms().Where(r => r.Converted && !r.Orphan).ToList(), original: true);
+
+    private async void DeleteAllConverted_Click(object sender, RoutedEventArgs e) =>
+        await DeleteRoms(AllRoms().Where(r => r.Converted).ToList(), original: false);
+
+    private List<Rom> AllRoms() => RomsGrid.ItemsSource as List<Rom> ?? [];
 
     private async void ScanRoms_Click(object sender, RoutedEventArgs e) => await ScanRoms();
 
@@ -1126,17 +1147,25 @@ public partial class MainWindow : Window
 
     private void StopRoms_Click(object sender, RoutedEventArgs e) => _romCts?.Cancel();
 
-    private async void DeleteRomOriginal_Click(object sender, RoutedEventArgs e) => await DeleteRoms(sender, original: true);
-    private async void DeleteRomConverted_Click(object sender, RoutedEventArgs e) => await DeleteRoms(sender, original: false);
+    private async void DeleteRomOriginal_Click(object sender, RoutedEventArgs e) => await DeleteRoms(ClickedRoms(sender), original: true);
+    private async void DeleteRomConverted_Click(object sender, RoutedEventArgs e) => await DeleteRoms(ClickedRoms(sender), original: false);
 
-    /// <summary>Deletes the clicked ROM's files, or those of every selected ROM when the clicked row is part of a selection.</summary>
-    private async Task DeleteRoms(object sender, bool original)
+    /// <summary>The clicked ROM, or every selected ROM when the clicked row is part of a selection.</summary>
+    private List<Rom> ClickedRoms(object sender)
     {
-        if (((FrameworkElement)sender).DataContext is not Rom clicked) return;
+        if (((FrameworkElement)sender).DataContext is not Rom clicked) return [];
         var selected = RomsGrid.SelectedItems.Cast<Rom>().ToList();
-        var roms = (selected.Contains(clicked) ? selected : [clicked])
-            .Where(r => !r.HasProgress && !_romBacklog.Contains(r) && (original ? !r.Orphan : r.Converted)).ToList();
-        if (roms.Count == 0) return;
+        return selected.Contains(clicked) ? selected : [clicked];
+    }
+
+    private async Task DeleteRoms(List<Rom> candidates, bool original)
+    {
+        var roms = candidates.Where(r => !r.HasProgress && !_romBacklog.Contains(r) && (original ? !r.Orphan : r.Converted)).ToList();
+        if (roms.Count == 0)
+        {
+            MessageBox.Show(this, original ? "No ROM has a converted copy yet, so there are no originals to delete safely." : "There are no converted ROMs.", "GameSqueeze");
+            return;
+        }
 
         long bytes = original ? roms.Sum(r => r.Size) : roms.Sum(r => r.OutputSize);
         var what = original ? "original (uncompressed)" : "converted (compressed)";
